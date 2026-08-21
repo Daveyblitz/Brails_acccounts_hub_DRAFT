@@ -6,8 +6,8 @@
 
 ## Problem
 
-"Hi Dolami, how are you doing
-[8:55 PM]the problem - when our team integrates new apis or providers, in order to test them, they have to looking for accounts to use in testing these payments. When other companies integrate our apis, they also need to test out the payments.
+Mr.Bernard Parah - "Hi Dolami, how are you doing
+[8:55 PM]the problem : when our team integrates new apis or providers, in order to test them, they have to looking for accounts to use in testing these payments. When other companies integrate our apis, they also need to test out the payments.
 
 This is the problem defined, come up with an elegant solution that totally eliminates this problem as a recurring problem"
 

@@ -1,0 +1,203 @@
+// Test Account Hub — data model
+//
+// Design note: provider, country, currency, rail and account type are
+// reference TABLES rather than free-text columns or Prisma enums.
+//
+//   - Free text rots. "GTBank" / "GT Bank" / "Guaranty Trust" silently
+//     splits the same bank into three filter values and the search stops
+//     being trustworthy, which is the exact failure this project exists
+//     to prevent.
+//   - Enums are type-safe but adding a value needs a migration and a
+//     deploy. Onboarding new providers is the whole premise of the tool,
+//     so admins have to be able to add one at runtime.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider          = "postgresql"
+  url               = env("DATABASE_URL")
+  // Explicit rather than Prisma Dev's auto-managed shadow database: that one
+  // got stuck holding a stale type definition across restarts and blocked
+  // every subsequent migration. Naming our own throwaway database sidesteps
+  // it rather than debugging Prisma Dev's internals. Shadow databases exist
+  // only to validate migrations — nothing of value is ever stored here.
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------
+// Controlled vocabularies
+// ---------------------------------------------------------------------
+
+model Country {
+  id       String        @id @default(cuid())
+  code     String        @unique // ISO 3166-1 alpha-2, e.g. "NG"
+  name     String        @unique // "Nigeria"
+  accounts TestAccount[]
+
+  @@map("countries")
+}
+
+model Currency {
+  id       String        @id @default(cuid())
+  code     String        @unique // ISO 4217, e.g. "NGN"
+  name     String // "Nigerian Naira"
+  accounts TestAccount[]
+
+  @@map("currencies")
+}
+
+model Provider {
+  id       String        @id @default(cuid())
+  name     String        @unique // "GTBank", "Flutterwave", "M-Pesa"
+  kind     ProviderKind  @default(BANK)
+  accounts TestAccount[]
+
+  @@map("providers")
+}
+
+model Rail {
+  id       String        @id @default(cuid())
+  name     String        @unique // "NIP", "ACH", "SEPA", "SWIFT", "Mobile Money"
+  accounts TestAccount[]
+
+  @@map("rails")
+}
+
+model AccountType {
+  id       String        @id @default(cuid())
+  name     String        @unique // "Bank Account", "Wallet", "Merchant", "Virtual Account"
+  accounts TestAccount[]
+
+  @@map("account_types")
+}
+
+// ---------------------------------------------------------------------
+// Core entity
+// ---------------------------------------------------------------------
+
+model TestAccount {
+  id String @id @default(cuid())
+
+  // Human-facing identity
+  label         String // "GTBank NGN Payout A"
+  accountNumber String // masked in the UI; revealing it is an audited action
+  accountName   String? // name the account is held under
+
+  // Controlled vocabulary relations
+  providerId    String
+  provider      Provider    @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  countryId     String
+  country       Country     @relation(fields: [countryId], references: [id], onDelete: Restrict)
+  currencyId    String
+  currency      Currency    @relation(fields: [currencyId], references: [id], onDelete: Restrict)
+  railId        String
+  rail          Rail        @relation(fields: [railId], references: [id], onDelete: Restrict)
+  accountTypeId String
+  accountType   AccountType @relation(fields: [accountTypeId], references: [id], onDelete: Restrict)
+
+  // Testing-specific metadata.
+  //
+  // `capability` exists because "an NGN account" is not a useful filter on
+  // its own: testing a payout needs an account that can RECEIVE, testing a
+  // collection needs a funded SOURCE. Without this the search returns
+  // results that are technically correct and practically useless.
+  capability Capability @default(BOTH)
+
+  // A source account with no balance fails the test for reasons that have
+  // nothing to do with the integration under test. Manually maintained.
+  funded Boolean @default(false)
+
+  notes    String? // "webhook testing only"
+  disabled Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Filter columns are indexed — these are what the faceted search hits.
+  @@index([countryId])
+  @@index([currencyId])
+  @@index([providerId])
+  @@index([railId])
+  @@index([accountTypeId])
+  @@index([disabled])
+  @@map("test_accounts")
+}
+
+// ---------------------------------------------------------------------
+// People and accountability
+// ---------------------------------------------------------------------
+
+model User {
+  id           String  @id @default(cuid())
+  email        String  @unique
+  name         String
+  passwordHash String
+  role         Role    @default(MEMBER)
+  active       Boolean @default(true)
+
+  auditEntries AuditLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
+
+// Append-only record of who did what. This system holds real payment
+// account details, so every mutation and every reveal of an unmasked
+// account number is recorded. Entries are never updated or deleted;
+// `actorEmail` is denormalised so the trail survives a user being removed.
+model AuditLog {
+  id String @id @default(cuid())
+
+  action     AuditAction
+  entityType String // "TestAccount", "Provider", …
+  entityId   String? // null when the entity has since been deleted
+  summary    String // human-readable: "Revealed account number for GTBank NGN Payout A"
+
+  actorId    String?
+  actor      User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actorEmail String // kept even if the user row goes away
+
+  createdAt DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([actorId])
+  @@index([createdAt])
+  @@map("audit_log")
+}
+
+// ---------------------------------------------------------------------
+// Enums — genuinely finite and structural, so a migration to change one
+// is appropriate. Contrast with the vocabulary tables above.
+// ---------------------------------------------------------------------
+
+enum Role {
+  ADMIN // manage accounts, vocabulary and users
+  MEMBER // search, copy, reveal, reserve
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  REVEAL // unmasked an account number — the one read worth recording
+  SIGN_IN
+}
+
+enum Capability {
+  PAYIN // can receive funds — use when testing payouts/disbursements
+  PAYOUT // can send funds — use when testing collections
+  BOTH
+}
+
+enum ProviderKind {
+  BANK
+  PSP
+  MOBILE_MONEY
+  CARD
+  CRYPTO
+  OTHER
+}
