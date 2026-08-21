@@ -18,3 +18,26 @@ const CAPABILITY_LABELS: Record<string, string> = {
 export function capabilityLabel(capability: string): string {
   return CAPABILITY_LABELS[capability] ?? capability;
 }
+
+export type FreshnessLevel = "green" | "amber" | "red";
+
+// Green under 30 days, amber 30-90, red past 90 or never verified. This is
+// the feature that stops the hub silently accumulating dead accounts and
+// rotting into the same stale reference document it replaced — verifying
+// isn't optional polish, it's what makes "reserved and shown as available"
+// actually trustworthy.
+export function freshnessLevel(lastVerifiedAt: Date | null): FreshnessLevel {
+  if (!lastVerifiedAt) return "red";
+  const days = (Date.now() - lastVerifiedAt.getTime()) / (1000 * 60 * 60 * 24);
+  if (days < 30) return "green";
+  if (days < 90) return "amber";
+  return "red";
+}
+
+export function freshnessLabel(lastVerifiedAt: Date | null): string {
+  if (!lastVerifiedAt) return "Never verified";
+  const days = Math.floor((Date.now() - lastVerifiedAt.getTime()) / (1000 * 60 * 60 * 24));
+  if (days === 0) return "Verified today";
+  if (days === 1) return "Verified 1 day ago";
+  return `Verified ${days} days ago`;
+}

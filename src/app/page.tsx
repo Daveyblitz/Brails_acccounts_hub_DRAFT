@@ -3,6 +3,8 @@ import { listVocab, searchAccounts, type AccountFilters } from "@/lib/accounts";
 import { capabilityLabel, maskAccountNumber } from "@/lib/format";
 import { requireUser } from "@/lib/rbac";
 import { AccountNumberCell } from "@/components/AccountNumberCell";
+import { AccountStatusCell } from "@/components/AccountStatusCell";
+import { FreshnessBadge } from "@/components/FreshnessBadge";
 
 // Filter results change with every request (and availability changes as
 // people reserve/release accounts), so this page must never be cached.
@@ -27,6 +29,7 @@ export default async function Home(props: PageProps<"/">) {
       (firstValue(sp.capability) as AccountFilters["capability"]) || undefined,
     funded: firstValue(sp.funded) === "on",
     status: (firstValue(sp.status) as AccountFilters["status"]) || "all",
+    sort: (firstValue(sp.sort) as AccountFilters["sort"]) || "label",
   };
 
   const hasActiveFilters = Boolean(
@@ -38,11 +41,14 @@ export default async function Home(props: PageProps<"/">) {
       filters.accountTypeId ||
       filters.capability ||
       filters.funded ||
-      (filters.status && filters.status !== "all"),
+      (filters.status && filters.status !== "all") ||
+      (filters.sort && filters.sort !== "label"),
   );
 
   const [accounts, vocab] = await Promise.all([searchAccounts(filters), listVocab()]);
-  const active = accounts.filter((a) => !a.disabled).length;
+  // "Available" now means genuinely free to use right now: not disabled and
+  // not sitting under an active reservation — not just "not disabled".
+  const active = accounts.filter((a) => !a.disabled && a.reservations.length === 0).length;
 
   return (
     <div className="flex-1 bg-zinc-50 dark:bg-zinc-950">
@@ -172,6 +178,16 @@ export default async function Home(props: PageProps<"/">) {
               <input type="checkbox" name="funded" defaultChecked={filters.funded} />
               Funded only
             </label>
+
+            <select
+              name="sort"
+              defaultValue={filters.sort ?? "label"}
+              className="rounded-md border border-zinc-300 px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-800"
+            >
+              <option value="label">Sort: name</option>
+              <option value="stale-first">Sort: needs verifying first</option>
+              <option value="fresh-first">Sort: recently verified first</option>
+            </select>
           </div>
 
           <div className="flex items-center gap-3">
@@ -228,6 +244,11 @@ export default async function Home(props: PageProps<"/">) {
                       accountType={account.accountType.name}
                       notes={account.notes}
                     />
+                    <FreshnessBadge
+                      accountId={account.id}
+                      lastVerifiedAt={account.lastVerifiedAt}
+                      lastVerifiedByName={account.lastVerifiedByName}
+                    />
                   </td>
                   <td className="px-4 py-3 text-zinc-700 dark:text-zinc-300">
                     {account.provider.name}
@@ -253,15 +274,12 @@ export default async function Home(props: PageProps<"/">) {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <span
-                      className={
-                        account.disabled
-                          ? "rounded-full bg-zinc-100 px-2 py-1 text-xs text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
-                          : "rounded-full bg-emerald-50 px-2 py-1 text-xs text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400"
-                      }
-                    >
-                      {account.disabled ? "Disabled" : "Available"}
-                    </span>
+                    <AccountStatusCell
+                      accountId={account.id}
+                      disabled={account.disabled}
+                      reservation={account.reservations[0]}
+                      currentUser={{ id: user.id, role: user.role }}
+                    />
                   </td>
                 </tr>
               ))}

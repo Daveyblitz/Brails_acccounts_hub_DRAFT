@@ -2,17 +2,34 @@ import { db } from "@/lib/db";
 import type { Prisma, Capability } from "@prisma/client";
 import type { TestAccountInput } from "@/lib/validation";
 
-const withRelations = {
-  provider: true,
-  country: true,
-  currency: true,
-  rail: true,
-  accountType: true,
-} as const;
+// A function, not a frozen constant: `new Date()` has to be evaluated fresh
+// on every call. Next.js keeps this module loaded for the life of the
+// server process, so a module-level `const` here would capture "now" once
+// at server startup and every query would filter against that same stale
+// instant forever — reservations would never appear to expire.
+function withRelations() {
+  return {
+    provider: true,
+    country: true,
+    currency: true,
+    rail: true,
+    accountType: true,
+    // "Active" = not released AND not past its own expiry. Excluding
+    // expired-but-never-released rows here is what makes an account show
+    // as Available again the moment anyone next looks at it — no scheduled
+    // cleanup job needed for correctness (see the Reservation model in
+    // prisma/schema.prisma for the full reasoning).
+    reservations: {
+      where: { releasedAt: null, expiresAt: { gt: new Date() } },
+      take: 1,
+      orderBy: { startedAt: "desc" as const },
+    },
+  } as const;
+}
 
 export function listAccounts() {
   return db.testAccount.findMany({
-    include: withRelations,
+    include: withRelations(),
     orderBy: [{ disabled: "asc" }, { label: "asc" }],
   });
 }
@@ -27,6 +44,9 @@ export type AccountFilters = {
   capability?: Capability;
   funded?: boolean;
   status?: "available" | "disabled" | "all";
+  // "stale-first" surfaces accounts most overdue for a "this worked" check —
+  // the triage view for keeping the hub trustworthy, not just discoverable.
+  sort?: "label" | "stale-first" | "fresh-first";
 };
 
 export function searchAccounts(filters: AccountFilters) {
@@ -63,15 +83,22 @@ export function searchAccounts(filters: AccountFilters) {
   // "all" / unset: no filter — matches the browse page's existing default
   // of showing everything with disabled rows visually dimmed.
 
+  const orderBy: Prisma.TestAccountOrderByWithRelationInput[] =
+    filters.sort === "stale-first"
+      ? [{ disabled: "asc" }, { lastVerifiedAt: { sort: "asc", nulls: "first" } }]
+      : filters.sort === "fresh-first"
+        ? [{ disabled: "asc" }, { lastVerifiedAt: { sort: "desc", nulls: "last" } }]
+        : [{ disabled: "asc" }, { label: "asc" }];
+
   return db.testAccount.findMany({
     where,
-    include: withRelations,
-    orderBy: [{ disabled: "asc" }, { label: "asc" }],
+    include: withRelations(),
+    orderBy,
   });
 }
 
 export function getAccount(id: string) {
-  return db.testAccount.findUnique({ where: { id }, include: withRelations });
+  return db.testAccount.findUnique({ where: { id }, include: withRelations() });
 }
 
 export function createAccount(input: TestAccountInput) {

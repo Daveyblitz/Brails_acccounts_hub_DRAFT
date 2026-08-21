@@ -15,15 +15,16 @@ generator client {
   provider = "prisma-client-js"
 }
 
+// No shadowDatabaseUrl: schema changes go through `prisma db push`, not
+// `migrate dev`. The shadow-database step is only relevant to the latter,
+// and it proved unreliable enough locally (a stuck stale-state shadow DB
+// blocked migrations repeatedly) that db push became the standing workflow
+// instead. Revisit this once proper migration history is worth the setup —
+// it would need Neon's *unpooled* connection string to a genuinely separate
+// database, not this one (Prisma refuses if shadow == main).
 datasource db {
-  provider          = "postgresql"
-  url               = env("DATABASE_URL")
-  // Explicit rather than Prisma Dev's auto-managed shadow database: that one
-  // got stuck holding a stale type definition across restarts and blocked
-  // every subsequent migration. Naming our own throwaway database sidesteps
-  // it rather than debugging Prisma Dev's internals. Shadow databases exist
-  // only to validate migrations — nothing of value is ever stored here.
-  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 // ---------------------------------------------------------------------
@@ -112,6 +113,16 @@ model TestAccount {
   notes    String? // "webhook testing only"
   disabled Boolean @default(false)
 
+  // Stamped by the "this worked" action (src/app/verify-actions.ts), not by
+  // editing the account. Nullable + denormalised name, same pattern as
+  // Reservation: history survives the verifying user being removed. This is
+  // what stops the hub silently accumulating dead accounts — the whole
+  // reason it was pulled forward from "future enhancement" into v1.
+  lastVerifiedAt   DateTime?
+  lastVerifiedById String?
+  lastVerifiedBy   User?     @relation(fields: [lastVerifiedById], references: [id], onDelete: SetNull)
+  lastVerifiedByName String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -176,8 +187,9 @@ model User {
   role         Role    @default(MEMBER)
   active       Boolean @default(true)
 
-  auditEntries AuditLog[]
-  reservations Reservation[]
+  auditEntries     AuditLog[]
+  reservations     Reservation[]
+  verifiedAccounts TestAccount[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -228,6 +240,7 @@ enum AuditAction {
   RESERVE
   EXTEND
   RELEASE
+  VERIFY
 }
 
 enum Capability {
