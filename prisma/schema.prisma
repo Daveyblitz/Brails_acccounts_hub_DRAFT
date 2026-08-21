@@ -115,6 +115,8 @@ model TestAccount {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  reservations Reservation[]
+
   // Filter columns are indexed — these are what the faceted search hits.
   @@index([countryId])
   @@index([currencyId])
@@ -123,6 +125,43 @@ model TestAccount {
   @@index([accountTypeId])
   @@index([disabled])
   @@map("test_accounts")
+}
+
+// Reserving an account for a test run so two people don't collide mid-test.
+//
+// Status is deliberately NOT a stored column on TestAccount. "Reserved" is
+// derived at query time as `releasedAt IS NULL AND expiresAt > now()`. That
+// means an expired-but-never-released reservation self-heals the moment
+// anyone next looks at or tries to reserve that account — no scheduled
+// cleanup job required for correctness, only for tidiness.
+//
+// The hard guarantee against two people reserving the same account at once
+// is a partial unique index added by raw SQL after this table is created
+// (Prisma's schema DSL can't express a WHERE-qualified unique constraint):
+//   CREATE UNIQUE INDEX ... ON reservations (accountId) WHERE releasedAt IS NULL
+model Reservation {
+  id String @id @default(cuid())
+
+  accountId String
+  account   TestAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  // Nullable + denormalised, same pattern as AuditLog.actorEmail: history
+  // survives a user being removed, and the "reserved by X" badge never
+  // needs a join to render.
+  userId    String?
+  user      User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userEmail String
+  userName  String
+
+  purpose    String? // "webhook testing for the new payout flow"
+  startedAt  DateTime  @default(now())
+  expiresAt  DateTime
+  releasedAt DateTime?
+
+  @@index([accountId])
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("reservations")
 }
 
 // ---------------------------------------------------------------------
@@ -138,6 +177,7 @@ model User {
   active       Boolean @default(true)
 
   auditEntries AuditLog[]
+  reservations Reservation[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -185,6 +225,9 @@ enum AuditAction {
   DELETE
   REVEAL // unmasked an account number — the one read worth recording
   SIGN_IN
+  RESERVE
+  EXTEND
+  RELEASE
 }
 
 enum Capability {
