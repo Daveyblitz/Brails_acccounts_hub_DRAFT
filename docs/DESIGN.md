@@ -1,6 +1,6 @@
 # Test Account Hub — Design
 
-**Status:** v1 built and running against Neon. Not yet deployed publicly.
+**Status:** v1 built and deployed to Vercel, running against Neon.
 
 This is the as-built companion to [PROJECT_SUMMARY.md](../PROJECT_SUMMARY.md), which was the pre-build proposal. Where they differ, this document reflects what actually exists.
 
@@ -55,7 +55,7 @@ Carried over from the original proposal, still true:
 
 ## Known limitations
 
-- **No hosted deployment yet.** The app runs against Neon but hasn't been deployed to Vercel or anywhere public. See the README's Deployment section.
+- **No admin UI for creating users.** The login page's own copy says "ask an admin to create one for you," but that page doesn't exist yet — the only way to add a `User` row today is directly in the database (`npm run db:studio`). Known gap, left as-is for now rather than built ahead of actual need.
 - **Sign-in is email/password only.** Whether Brails is on Google Workspace (which would make SSO the better fit) was never confirmed. Adding a Google provider is a small addition to `src/lib/auth.ts`'s `providers` array — the session shape, role model, and route protection are unaffected either way.
 - **No automated tests.** Everything in this document was verified manually against the real database during development (see [DECISIONS.md](./DECISIONS.md) for specifics), but there's no regression suite protecting it going forward.
 - **Single migration file.** Most schema changes since the initial migration went through `prisma db push` rather than `prisma migrate dev`, after the shadow-database step proved unreliable in this environment (see DECISIONS.md). The schema is fully in sync with the database, but the migration history doesn't capture every step that got it there.

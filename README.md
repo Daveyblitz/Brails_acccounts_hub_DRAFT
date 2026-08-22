@@ -110,8 +110,8 @@ This app stores real payment account details for a payments company. A few thing
 
 ## Deployment
 
-Not yet deployed. The app is written to deploy cleanly to Vercel (it's a standard Next.js App Router app) against the same Neon database, or a separate Neon branch/project for production. Whoever picks this up should:
+Deployed to Vercel, running against the same Neon database used for development. Before this becomes anything other than a demo:
 
-1. Set `DATABASE_URL` and a fresh `AUTH_SECRET` in the hosting provider's environment config — never reuse the local dev secret.
-2. Run `npm run db:push && npm run db:seed` (or a real data migration) against the production database before first use.
-3. Change or remove the seeded demo admin account.
+1. Point it at a separate Neon branch/project rather than sharing the dev database.
+2. Set a fresh `AUTH_SECRET` for that environment in Vercel's project settings — never reuse the local dev secret (or any other environment's).
+3. Change or remove the seeded demo admin account (`admin@brails.test`) before any real account data goes in.
