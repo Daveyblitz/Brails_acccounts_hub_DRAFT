@@ -147,9 +147,11 @@ model TestAccount {
 // cleanup job required for correctness, only for tidiness.
 //
 // The hard guarantee against two people reserving the same account at once
-// is a partial unique index added by raw SQL after this table is created
-// (Prisma's schema DSL can't express a WHERE-qualified unique constraint):
-//   CREATE UNIQUE INDEX ... ON reservations (accountId) WHERE releasedAt IS NULL
+// is a partial unique index (Prisma's schema DSL can't express a
+// WHERE-qualified unique constraint): prisma/sql/reservations-active-index.sql
+// Applied automatically by `npm run db:push` / `npm run db:reset` — never
+// run bare `prisma db push` for this project, or the index gets silently
+// skipped and reservations lose their double-booking protection.
 model Reservation {
   id String @id @default(cuid())
 

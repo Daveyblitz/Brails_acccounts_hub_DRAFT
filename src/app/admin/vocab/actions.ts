@@ -11,6 +11,7 @@ import {
 } from "@/lib/validation";
 import { requireAdmin } from "@/lib/rbac";
 import { recordAudit } from "@/lib/audit";
+import { isUniqueConstraintViolation } from "@/lib/prisma-errors";
 
 export type VocabFormState = { message?: string };
 
@@ -40,7 +41,8 @@ export async function addCountryAction(
   let country;
   try {
     country = await db.country.create({ data: parsed.data });
-  } catch {
+  } catch (e) {
+    if (!isUniqueConstraintViolation(e)) throw e;
     return { message: "A country with that code or name already exists." };
   }
   await recordAudit({
@@ -70,7 +72,8 @@ export async function addCurrencyAction(
   let currency;
   try {
     currency = await db.currency.create({ data: parsed.data });
-  } catch {
+  } catch (e) {
+    if (!isUniqueConstraintViolation(e)) throw e;
     return { message: "A currency with that code already exists." };
   }
   await recordAudit({
@@ -100,7 +103,8 @@ export async function addProviderAction(
   let provider;
   try {
     provider = await db.provider.create({ data: parsed.data });
-  } catch {
+  } catch (e) {
+    if (!isUniqueConstraintViolation(e)) throw e;
     return { message: "A provider with that name already exists." };
   }
   await recordAudit({
@@ -127,7 +131,8 @@ export async function addRailAction(
   let rail;
   try {
     rail = await db.rail.create({ data: parsed.data });
-  } catch {
+  } catch (e) {
+    if (!isUniqueConstraintViolation(e)) throw e;
     return { message: "A rail with that name already exists." };
   }
   await recordAudit({
@@ -154,7 +159,8 @@ export async function addAccountTypeAction(
   let accountType;
   try {
     accountType = await db.accountType.create({ data: parsed.data });
-  } catch {
+  } catch (e) {
+    if (!isUniqueConstraintViolation(e)) throw e;
     return { message: "An account type with that name already exists." };
   }
   await recordAudit({

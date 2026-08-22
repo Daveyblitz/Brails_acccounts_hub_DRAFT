@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { requireUser, requireAdmin } from "@/lib/rbac";
+import { recordAudit } from "@/lib/audit";
 
 export type RequestFormState = { submitted?: boolean; error?: string };
 
@@ -18,7 +19,7 @@ export async function requestAccountAction(
     return { error: "Describe what you were looking for." };
   }
 
-  await db.accountRequest.create({
+  const request = await db.accountRequest.create({
     data: {
       requestedById: user.id,
       requesterEmail: user.email,
@@ -28,14 +29,31 @@ export async function requestAccountAction(
     },
   });
 
+  await recordAudit({
+    actor: user,
+    action: "CREATE",
+    entityType: "AccountRequest",
+    entityId: request.id,
+    summary: `Requested an account: "${request.description}"`,
+  });
+
   return { submitted: true };
 }
 
 export async function resolveRequestAction(formData: FormData) {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const id = formData.get("id");
   if (typeof id !== "string" || !id) return;
 
-  await db.accountRequest.update({ where: { id }, data: { resolved: true } });
+  const request = await db.accountRequest.update({ where: { id }, data: { resolved: true } });
+
+  await recordAudit({
+    actor: admin,
+    action: "UPDATE",
+    entityType: "AccountRequest",
+    entityId: request.id,
+    summary: `Resolved account request: "${request.description}"`,
+  });
+
   revalidatePath("/admin/requests");
 }

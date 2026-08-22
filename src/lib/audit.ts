@@ -24,3 +24,28 @@ export async function recordAudit(params: {
     },
   });
 }
+
+// Same write path as recordAudit, batched — for bulk operations (CSV import)
+// that would otherwise cost one round trip per row. Still the only two
+// places db.auditLog.create/createMany appear in the codebase.
+export async function recordAuditBatch(
+  entries: {
+    actor: Actor;
+    action: AuditAction;
+    entityType: string;
+    entityId?: string;
+    summary: string;
+  }[],
+) {
+  if (entries.length === 0) return;
+  await db.auditLog.createMany({
+    data: entries.map((params) => ({
+      actorId: params.actor.id,
+      actorEmail: params.actor.email,
+      action: params.action,
+      entityType: params.entityType,
+      entityId: params.entityId,
+      summary: params.summary,
+    })),
+  });
+}

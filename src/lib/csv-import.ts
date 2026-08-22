@@ -1,7 +1,7 @@
 import { parse } from "csv-parse/sync";
 import { db } from "@/lib/db";
 import { testAccountSchema } from "@/lib/validation";
-import { createAccount } from "@/lib/accounts";
+import { toAccountData } from "@/lib/accounts";
 import { Capability } from "@prisma/client";
 
 export const CSV_COLUMNS = [
@@ -19,7 +19,7 @@ export const CSV_COLUMNS = [
 ] as const;
 
 export type RowResult =
-  | { row: number; status: "created"; label: string }
+  | { row: number; status: "created"; id: string; label: string }
   | { row: number; status: "error"; label: string; error: string };
 
 type RawRow = Record<string, string>;
@@ -29,10 +29,37 @@ function parseFunded(value: string | undefined): boolean {
   return ["true", "1", "yes", "y"].includes(value.trim().toLowerCase());
 }
 
+const CAPABILITY_VALUES = new Set(["PAYIN", "PAYOUT", "BOTH"]);
+
+// Blank defaults to BOTH (matches TestAccount's own schema default) — but a
+// non-blank value that doesn't match a real capability is a typo, not a
+// choice, and gets rejected like an unknown country/currency code rather
+// than silently mis-tagging the account.
 function parseCapability(value: string | undefined): Capability {
   const v = (value ?? "").trim().toUpperCase();
-  if (v === "PAYIN" || v === "PAYOUT" || v === "BOTH") return v;
-  return "BOTH"; // matches TestAccount's own schema default
+  if (v === "") return "BOTH";
+  if (CAPABILITY_VALUES.has(v)) return v as Capability;
+  throw new Error(`Unknown capability "${value}" — must be PAYIN, PAYOUT, BOTH, or blank.`);
+}
+
+type NamedRow = { id: string; name: string };
+
+// Looks up `name` in `cache` (case-insensitive); creates it via `tx` and
+// caches the result if it doesn't exist yet. Shared by provider/rail/
+// accountType resolution below — they differ only in which Prisma model
+// they create against.
+async function resolveOrCreate<T extends NamedRow>(
+  cache: Map<string, T>,
+  name: string | undefined,
+  create: (name: string) => Promise<T>,
+): Promise<T | undefined> {
+  if (!name) return undefined;
+  const key = name.toLowerCase();
+  const existing = cache.get(key);
+  if (existing) return existing;
+  const created = await create(name);
+  cache.set(key, created);
+  return created;
 }
 
 /**
@@ -94,52 +121,50 @@ export async function importAccountsCsv(csvText: string): Promise<RowResult[]> {
         );
       }
 
+      const capability = parseCapability(raw.capability);
+
       // Provider/rail/account type carry their whole value in one column,
       // so — unlike country/currency — there's nothing missing to fabricate
-      // by creating them on the fly.
-      const providerName = raw.provider?.trim();
-      let provider = providerName ? providerByName.get(providerName.toLowerCase()) : undefined;
-      if (!provider && providerName) {
-        provider = await db.provider.create({ data: { name: providerName } });
-        providerByName.set(providerName.toLowerCase(), provider);
-      }
+      // by creating them on the fly. Wrapped in a transaction together with
+      // the account creation: if this row goes on to fail validation below,
+      // any vocab row just auto-created here is rolled back with it rather
+      // than leaking a now-orphaned provider/rail/type into the shared
+      // vocabulary that nothing actually ended up referencing.
+      const account = await db.$transaction(async (tx) => {
+        const provider = await resolveOrCreate(providerByName, raw.provider?.trim(), (name) =>
+          tx.provider.create({ data: { name } }),
+        );
+        const rail = await resolveOrCreate(railByName, raw.rail?.trim(), (name) =>
+          tx.rail.create({ data: { name } }),
+        );
+        const accountType = await resolveOrCreate(typeByName, raw.accountType?.trim(), (name) =>
+          tx.accountType.create({ data: { name } }),
+        );
 
-      const railName = raw.rail?.trim();
-      let rail = railName ? railByName.get(railName.toLowerCase()) : undefined;
-      if (!rail && railName) {
-        rail = await db.rail.create({ data: { name: railName } });
-        railByName.set(railName.toLowerCase(), rail);
-      }
+        const parsed = testAccountSchema.safeParse({
+          label: raw.label,
+          accountNumber: raw.accountNumber,
+          accountName: raw.accountName || undefined,
+          providerId: provider?.id ?? "",
+          countryId: country.id,
+          currencyId: currency.id,
+          railId: rail?.id ?? "",
+          accountTypeId: accountType?.id ?? "",
+          capability,
+          funded: parseFunded(raw.funded),
+          disabled: false,
+          notes: raw.notes || undefined,
+        });
 
-      const typeName = raw.accountType?.trim();
-      let accountType = typeName ? typeByName.get(typeName.toLowerCase()) : undefined;
-      if (!accountType && typeName) {
-        accountType = await db.accountType.create({ data: { name: typeName } });
-        typeByName.set(typeName.toLowerCase(), accountType);
-      }
+        if (!parsed.success) {
+          const firstIssue = parsed.error.issues[0];
+          throw new Error(firstIssue ? firstIssue.message : "Invalid row");
+        }
 
-      const parsed = testAccountSchema.safeParse({
-        label: raw.label,
-        accountNumber: raw.accountNumber,
-        accountName: raw.accountName || undefined,
-        providerId: provider?.id ?? "",
-        countryId: country.id,
-        currencyId: currency.id,
-        railId: rail?.id ?? "",
-        accountTypeId: accountType?.id ?? "",
-        capability: parseCapability(raw.capability),
-        funded: parseFunded(raw.funded),
-        disabled: false,
-        notes: raw.notes || undefined,
+        return tx.testAccount.create({ data: toAccountData(parsed.data) });
       });
 
-      if (!parsed.success) {
-        const firstIssue = parsed.error.issues[0];
-        throw new Error(firstIssue ? firstIssue.message : "Invalid row");
-      }
-
-      const account = await createAccount(parsed.data);
-      results.push({ row: rowNum, status: "created", label: account.label });
+      results.push({ row: rowNum, status: "created", id: account.id, label: account.label });
     } catch (e) {
       const error = e instanceof Error ? e.message : "Unknown error";
       results.push({ row: rowNum, status: "error", label, error });

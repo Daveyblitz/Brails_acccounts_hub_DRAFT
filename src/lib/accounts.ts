@@ -101,43 +101,33 @@ export function getAccount(id: string) {
   return db.testAccount.findUnique({ where: { id }, include: withRelations() });
 }
 
+// Single source of truth for TestAccountInput → Prisma data mapping. Used by
+// createAccount, updateAccount, and the CSV importer — a field added to the
+// model only has to be added here once, instead of risking a create/update
+// path that silently maps it in one place and drops it in the other.
+export function toAccountData(input: TestAccountInput) {
+  return {
+    label: input.label,
+    accountNumber: input.accountNumber,
+    accountName: input.accountName || null,
+    providerId: input.providerId,
+    countryId: input.countryId,
+    currencyId: input.currencyId,
+    railId: input.railId,
+    accountTypeId: input.accountTypeId,
+    capability: input.capability,
+    funded: input.funded,
+    disabled: input.disabled,
+    notes: input.notes || null,
+  };
+}
+
 export function createAccount(input: TestAccountInput) {
-  return db.testAccount.create({
-    data: {
-      label: input.label,
-      accountNumber: input.accountNumber,
-      accountName: input.accountName || null,
-      providerId: input.providerId,
-      countryId: input.countryId,
-      currencyId: input.currencyId,
-      railId: input.railId,
-      accountTypeId: input.accountTypeId,
-      capability: input.capability,
-      funded: input.funded,
-      disabled: input.disabled,
-      notes: input.notes || null,
-    },
-  });
+  return db.testAccount.create({ data: toAccountData(input) });
 }
 
 export function updateAccount(id: string, input: TestAccountInput) {
-  return db.testAccount.update({
-    where: { id },
-    data: {
-      label: input.label,
-      accountNumber: input.accountNumber,
-      accountName: input.accountName || null,
-      providerId: input.providerId,
-      countryId: input.countryId,
-      currencyId: input.currencyId,
-      railId: input.railId,
-      accountTypeId: input.accountTypeId,
-      capability: input.capability,
-      funded: input.funded,
-      disabled: input.disabled,
-      notes: input.notes || null,
-    },
-  });
+  return db.testAccount.update({ where: { id }, data: toAccountData(input) });
 }
 
 export function deleteAccount(id: string) {

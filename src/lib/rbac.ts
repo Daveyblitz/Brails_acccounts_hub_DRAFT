@@ -30,3 +30,16 @@ export async function requireRole(role: Role) {
 export async function requireAdmin() {
   return requireRole("ADMIN");
 }
+
+// "Can this user manage a resource they don't necessarily own" — the rule
+// behind releasing/extending someone else's reservation, and behind the
+// matching UI-visibility check for those buttons. Centralized here so the
+// two enforcement points (server action, UI gate) can't drift apart.
+//
+// A pure predicate rather than a require*() that also fetches the user:
+// callers need the resource's owner id before they can check it, which
+// means fetching the resource — and that fetch must never happen before
+// requireUser() has already confirmed the caller is signed in.
+export function canManage(ownerId: string | null, user: { id: string; role: Role }): boolean {
+  return ownerId === user.id || user.role === "ADMIN";
+}

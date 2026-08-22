@@ -2,14 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { requireUser } from "@/lib/rbac";
+import { requireUser, canManage } from "@/lib/rbac";
 import { recordAudit } from "@/lib/audit";
+import { formatTime } from "@/lib/format";
+import { isUniqueConstraintViolation } from "@/lib/prisma-errors";
 
 const RESERVATION_HOURS = 2;
-
-function formatTime(d: Date) {
-  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-}
 
 export type ReserveFormState = { error?: string };
 
@@ -100,7 +98,7 @@ export async function releaseReservationAction(formData: FormData) {
   });
   if (!reservation || reservation.releasedAt) return;
 
-  if (reservation.userId !== user.id && user.role !== "ADMIN") {
+  if (!canManage(reservation.userId, user)) {
     throw new Error("Only the person who reserved this account, or an admin, can release it.");
   }
 
@@ -131,7 +129,7 @@ export async function extendReservationAction(formData: FormData) {
   });
   if (!reservation || reservation.releasedAt) return;
 
-  if (reservation.userId !== user.id && user.role !== "ADMIN") {
+  if (!canManage(reservation.userId, user)) {
     throw new Error("Only the person who reserved this account, or an admin, can extend it.");
   }
 
@@ -150,13 +148,4 @@ export async function extendReservationAction(formData: FormData) {
   });
 
   revalidatePath("/");
-}
-
-function isUniqueConstraintViolation(e: unknown): boolean {
-  return (
-    typeof e === "object" &&
-    e !== null &&
-    "code" in e &&
-    (e as { code?: string }).code === "P2002"
-  );
 }

@@ -41,3 +41,10 @@ export function freshnessLabel(lastVerifiedAt: Date | null): string {
   if (days === 1) return "Verified 1 day ago";
   return `Verified ${days} days ago`;
 }
+
+// Single source of truth for displaying a reservation time — used both in
+// UI badges and in the audit-log summary text they're generated alongside,
+// so the two can never silently drift apart.
+export function formatTime(d: Date): string {
+  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
