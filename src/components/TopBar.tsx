@@ -12,6 +12,9 @@ export async function TopBar() {
         Test Account Hub
       </Link>
       <div className="flex items-center gap-4 text-zinc-600 dark:text-zinc-400">
+        <Link href="/help" className="hover:underline">
+          User Guide
+        </Link>
         <span>
           {session.user.email}
           {session.user.role === "ADMIN" && (
