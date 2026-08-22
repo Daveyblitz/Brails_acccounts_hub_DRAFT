@@ -190,11 +190,38 @@ model User {
   auditEntries     AuditLog[]
   reservations     Reservation[]
   verifiedAccounts TestAccount[]
+  accountRequests  AccountRequest[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@map("users")
+}
+
+// "No account matched my filters" gap-logging. Deliberately its own table
+// rather than an AuditLog entry: AuditLog is an immutable action trail,
+// this is a small task queue with a resolved/unresolved state that an
+// admin works through. Without this, the hub launches empty and nobody
+// downstream ever finds out what was missing — it just silently fails
+// people and they go back to asking in Slack, which is the exact failure
+// this project exists to end.
+model AccountRequest {
+  id String @id @default(cuid())
+
+  requestedById  String?
+  requestedBy    User?   @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+  requesterEmail String
+  requesterName  String
+
+  description    String // what they were looking for, in their own words
+  filtersSummary String? // e.g. "Country: Kenya · Rail: SWIFT · Capability: Payout"
+
+  resolved Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([resolved])
+  @@map("account_requests")
 }
 
 // Append-only record of who did what. This system holds real payment

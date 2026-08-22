@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/rbac";
 import { AccountNumberCell } from "@/components/AccountNumberCell";
 import { AccountStatusCell } from "@/components/AccountStatusCell";
 import { FreshnessBadge } from "@/components/FreshnessBadge";
+import { RequestAccountForm } from "@/components/RequestAccountForm";
 
 // Filter results change with every request (and availability changes as
 // people reserve/release accounts), so this page must never be cached.
@@ -49,6 +50,26 @@ export default async function Home(props: PageProps<"/">) {
   // "Available" now means genuinely free to use right now: not disabled and
   // not sitting under an active reservation — not just "not disabled".
   const active = accounts.filter((a) => !a.disabled && a.reservations.length === 0).length;
+
+  // Human-readable version of the active filters, so a logged request tells
+  // an admin exactly what was searched for — "Country: Kenya · Rail: SWIFT"
+  // rather than a raw querystring of internal IDs.
+  const filtersSummary = [
+    filters.q && `Search: "${filters.q}"`,
+    filters.providerId &&
+      `Provider: ${vocab.providers.find((p) => p.id === filters.providerId)?.name}`,
+    filters.countryId &&
+      `Country: ${vocab.countries.find((c) => c.id === filters.countryId)?.name}`,
+    filters.currencyId &&
+      `Currency: ${vocab.currencies.find((c) => c.id === filters.currencyId)?.code}`,
+    filters.railId && `Rail: ${vocab.rails.find((r) => r.id === filters.railId)?.name}`,
+    filters.accountTypeId &&
+      `Type: ${vocab.accountTypes.find((t) => t.id === filters.accountTypeId)?.name}`,
+    filters.capability && `Capability: ${capabilityLabel(filters.capability)}`,
+    filters.funded && "Funded only",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div className="flex-1 bg-zinc-50 dark:bg-zinc-950">
@@ -288,13 +309,23 @@ export default async function Home(props: PageProps<"/">) {
         </div>
 
         {accounts.length === 0 && (
-          <p className="mt-6 text-sm text-zinc-600 dark:text-zinc-400">
-            {hasActiveFilters
-              ? "No accounts match these filters."
-              : "No accounts yet. Run "}
-            {!hasActiveFilters && <code className="font-mono">npm run db:seed</code>}
-            {!hasActiveFilters && "."}
-          </p>
+          <div className="mt-6">
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              {hasActiveFilters
+                ? "No accounts match these filters."
+                : "No accounts yet. Run "}
+              {!hasActiveFilters && <code className="font-mono">npm run db:seed</code>}
+              {!hasActiveFilters && "."}
+            </p>
+            {hasActiveFilters && (
+              <>
+                <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-500">
+                  Can&apos;t find what you need? Let an admin know what&apos;s missing.
+                </p>
+                <RequestAccountForm filtersSummary={filtersSummary} />
+              </>
+            )}
+          </div>
         )}
       </div>
     </div>

@@ -2,13 +2,17 @@ import Link from "next/link";
 import { listAccounts } from "@/lib/accounts";
 import { maskAccountNumber } from "@/lib/format";
 import { requireAdmin } from "@/lib/rbac";
+import { db } from "@/lib/db";
 import { deleteAccountAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminAccountsPage() {
   await requireAdmin();
-  const accounts = await listAccounts();
+  const [accounts, openRequests] = await Promise.all([
+    listAccounts(),
+    db.accountRequest.count({ where: { resolved: false } }),
+  ]);
 
   return (
     <div className="flex-1 bg-zinc-50 dark:bg-zinc-950">
@@ -23,6 +27,18 @@ export default async function AdminAccountsPage() {
             </p>
           </div>
           <div className="flex gap-3">
+            <Link
+              href="/admin/requests"
+              className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 dark:border-zinc-700 dark:text-zinc-300"
+            >
+              Requests{openRequests > 0 && ` (${openRequests})`}
+            </Link>
+            <Link
+              href="/admin/import"
+              className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 dark:border-zinc-700 dark:text-zinc-300"
+            >
+              Import CSV
+            </Link>
             <Link
               href="/admin/vocab"
               className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 dark:border-zinc-700 dark:text-zinc-300"
